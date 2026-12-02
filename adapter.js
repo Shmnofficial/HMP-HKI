@@ -1,9 +1,9 @@
 /* Penyambung ke Supabase: meniru API db, assets, downloads, user milik claude.ai agar kode web tidak berubah. */
 (function(){
 const C=window.APP_CONFIG||{};
-window.BLOB=C.https://asefndqasckjnzobwvik.supabase.co/rest/v1/+'/storage/v1/object/public/lampiran/';
+window.BLOB=C.supabaseUrl+'/storage/v1/object/public/lampiran/';
 if(window.claude)return;
-const sb=window.supabase.createClient(C.https://asefndqasckjnzobwvik.supabase.co/rest/v1/,C.sb_publishable_616W_dyvgr6KKmPFog2Bgg_jNb-J0Fz);
+const sb=window.supabase.createClient(C.supabaseUrl,C.anonKey);
 let sesi=null;
 const lis={};                                   // koleksi -> kumpulan fungsi penyegar
 const daftar=(c,f)=>{(lis[c]=lis[c]||new Set()).add(f);return()=>lis[c].delete(f)};

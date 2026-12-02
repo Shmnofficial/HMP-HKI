@@ -9,6 +9,13 @@ const lis={};                                   // koleksi -> kumpulan fungsi pe
 const daftar=(c,f)=>{(lis[c]=lis[c]||new Set()).add(f);return()=>lis[c].delete(f)};
 const segarkan=c=>[...(lis[c]||[])].forEach(f=>f());
 sb.channel('docs-semua').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>segarkan((p.new?.collection)||(p.old?.collection))).subscribe();
+function lapor(e){
+  console.error('Supabase:',e);
+  let k=document.getElementById('lapSb');
+  if(!k){k=document.createElement('div');k.id='lapSb';k.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:98;background:#fff4f0;color:#7a2418;border:1px solid #a83a28;border-radius:8px;padding:10px 12px;font:13px system-ui,sans-serif;overflow-wrap:anywhere';document.body.append(k)}
+  const m=String(e?.message||e),t=e?.code||'';
+  k.textContent='Supabase menolak permintaan'+(t?' ('+t+')':'')+': '+m+(/relation|does not exist|schema cache|42P01|PGRST205/i.test(m+t)?' → Tabel docs belum dibuat. Jalankan schema.sql di SQL Editor.':/permission|row-level|policy|42501|401|403/i.test(m+t)?' → Izin ditolak. Jalankan ulang schema.sql, dan pastikan sudah masuk lewat layar Akses web.':/api key|jwt|apikey/i.test(m)?' → Kunci di config.js ditolak. Coba kunci dari tab Legacy API keys (eyJ…).':'');
+}
 const idBaru=()=>crypto.randomUUID().replace(/-/g,'').slice(0,16);
 const bagi=p=>{const i=p.indexOf('/');return[p.slice(0,i),p.slice(i+1)]};
 async function baca(c){const{data,error}=await sb.from('docs').select('id,data').eq('collection',c);if(error)throw error;return data.map(r=>({id:r.id,...r.data}))}
@@ -17,7 +24,7 @@ function koleksi(c,urut){
     orderBy(f){return koleksi(c,f)},
     onSnapshot(f,err){
       const jalan=async()=>{try{let l=await baca(c);if(urut)l.sort((a,b)=>(a[urut]>b[urut])-(a[urut]<b[urut]));
-        f({docs:l.map(({id,...d})=>({id,data:()=>d})),metadata:{fromCache:false}})}catch(e){err&&err(e)}};
+        f({docs:l.map(({id,...d})=>({id,data:()=>d})),metadata:{fromCache:false}})}catch(e){lapor(e);err&&err(e)}};
       daftar(c,jalan);jalan();
     },
     async add(o){const id=idBaru();await tulis(c,id,o);return{id}}
@@ -29,7 +36,7 @@ function dok(p){
   return{
     onSnapshot(f,err){
       const jalan=async()=>{try{const{data,error}=await sb.from('docs').select('data').eq('collection',c).eq('id',id).maybeSingle();if(error)throw error;
-        f({data:()=>data?.data,exists:!!data,metadata:{fromCache:false}})}catch(e){err&&err(e)}};
+        f({data:()=>data?.data,exists:!!data,metadata:{fromCache:false}})}catch(e){lapor(e);err&&err(e)}};
       daftar(c,jalan);jalan();
     },
     set:o=>tulis(c,id,o),
@@ -60,7 +67,13 @@ const siap=new Promise(async ok=>{
   document.body.append(kotak);
   kotak.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=e.target;
     const{data:d,error}=await sb.auth.signInWithPassword({email:f.e.value.trim(),password:f.p.value});
-    if(error){f.querySelector('.e').textContent='Email atau kata sandi salah.';return}
+    if(error){const m=String(error.message||'');f.querySelector('.e').textContent=
+      /invalid login/i.test(m)?'Email atau kata sandi salah, atau akun belum dibuat di Supabase (Authentication > Users).':
+      /not confirmed/i.test(m)?'Email akun ini belum dikonfirmasi. Di Supabase, buka Authentication > Users, lalu konfirmasi akunnya.':
+      /api key|apikey|jwt/i.test(m)?'Kunci anon di config.js salah. Salin ulang dari Supabase (Project Settings > API).':
+      /disabled|not allowed|provider/i.test(m)?'Login email dimatikan di Supabase (Authentication > Sign In / Providers > Email).':
+      /fetch|network/i.test(m)?'Tidak bisa menghubungi Supabase. Periksa supabaseUrl di config.js dan koneksi internet.':
+      'Gagal masuk: '+m;return}
     sesi=d.session;kotak.remove();ok()};
 });
 window.claude={use:async n=>{await siap;return({db,assets,downloads,user})[n]??null}};

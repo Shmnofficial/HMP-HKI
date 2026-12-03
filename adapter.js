@@ -62,9 +62,16 @@ const siap=new Promise(async ok=>{
   const{data}=await sb.auth.getSession();
   if(data.session){sesi=data.session;return ok()}
   const kotak=document.createElement('div');kotak.id='gerbangSb';
-  kotak.style.cssText='position:fixed;inset:0;z-index:99;display:grid;place-items:center;background:#103020;padding:16px;font:16px system-ui,sans-serif';
-  kotak.innerHTML='<form style="background:#fbfdf4;color:#17301c;border-radius:10px;padding:20px;max-width:380px;width:100%;display:grid;gap:10px"><h2 style="margin:0">Akses web</h2><p style="margin:0;font-size:.9rem">Masukkan email dan kata sandi akses yang diberikan pemilik web.</p><input name="e" type="email" placeholder="Email" autocomplete="username" required style="padding:8px"><input name="p" type="password" placeholder="Kata sandi" autocomplete="current-password" required style="padding:8px"><p class="e" role="alert" style="margin:0;color:#a83a28"></p><button style="padding:8px;background:#2f6e22;color:#fff;border:0;border-radius:6px">Masuk</button></form>';
+  kotak.style.cssText='position:fixed;inset:0;z-index:99;overflow:auto;padding:16px;background:var(--grad,#eef5dc),var(--bg,#eef5dc)';
+  const logo=document.getElementById('logo')?.src||'';
+  kotak.innerHTML='<div class="login"><div class="login-kiri" aria-hidden="true"><div class="slide s1 aktif"></div><div class="slide s2"></div><div class="slide s3"></div><div class="login-teks"><p>Pantau kinerja Kabinet <b>Nawasena</b> secara <b>terukur</b> dan <b>transparan</b>.</p></div><div class="login-titik"><i class="aktif"></i><i></i><i></i><span>HMP HKI UNU Bangil</span></div></div>'+
+    '<div class="login-kanan"><div class="merek"><img src="'+logo+'" alt=""><strong>MONIKA</strong></div><section class="gerbang"><h2>Akses web</h2><p class="small tengah" style="text-align:center">Masukkan email dan kata sandi akses yang diberikan pemilik web.</p>'+
+    '<form novalidate><label for="sbE">Email</label><input id="sbE" name="e" type="email" autocomplete="username" autocapitalize="none" required><label for="sbP">Kata sandi</label><div class="sandi-wrap"><input id="sbP" name="p" type="password" autocomplete="current-password" required><button type="button" class="mata" aria-label="Tampilkan kata sandi">Lihat</button></div><p class="err e" role="alert"></p><div class="actions"><button class="pri" type="submit">Masuk</button></div></form></section>'+
+    '<p class="login-kaki">Monitoring Kinerja Kabinet<br>HMP HKI UNU Bangil · Kabinet Nawasena</p></div></div>';
   document.body.append(kotak);
+  const mata=kotak.querySelector('.mata');
+  mata.onclick=()=>{const i=kotak.querySelector('#sbP'),t=i.type==='password';i.type=t?'text':'password';mata.textContent=t?'Sembunyi':'Lihat';mata.setAttribute('aria-label',t?'Sembunyikan kata sandi':'Tampilkan kata sandi')};
+  if(!matchMedia('(prefers-reduced-motion:reduce)').matches){let n=0;const tm=setInterval(()=>{const k=kotak.querySelector('.login-kiri');if(!k){clearInterval(tm);return}const sl=k.querySelectorAll('.slide'),dt=k.querySelectorAll('.login-titik i');n=(n+1)%sl.length;sl.forEach((x,i)=>x.classList.toggle('aktif',i===n));dt.forEach((x,i)=>x.classList.toggle('aktif',i===n))},5000)}
   kotak.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=e.target;
     const{data:d,error}=await sb.auth.signInWithPassword({email:f.e.value.trim(),password:f.p.value});
     if(error){const m=String(error.message||'');f.querySelector('.e').textContent=

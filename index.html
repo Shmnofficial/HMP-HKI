@@ -170,15 +170,15 @@ let peran='lihat';
 const divKoor=()=>[...new Set([...DIVS,...data.map(p=>p.divisi)])].filter(d=>d!==DIV_PH);
 const daftarPeran=()=>[['lihat','Pilih peran…'],['admin','Admin'],['sekretaris','Sekretaris Umum'],['bendahara','Bendahara Umum'],...divKoor().map(d=>['koor:'+d,'Koordinator '+d])];
 const namaPeran=k=>daftarPeran().find(x=>x[0]===k)?.[1]??'Belum memilih';
-const pemilik=p=>p.divisi!==DIV_PH?'koor:'+p.divisi:'sekretaris';
+const pemilik=p=>p.divisi!==DIV_PH?'koor:'+p.divisi:urusanKas(p)?'bendahara':'sekretaris';
 const bolehProker=p=>canWrite&&!!p&&(peran==='admin'||peran===pemilik(p));
 const bolehRencana=()=>canWrite&&peran==='admin';
 const bolehKas=()=>canWrite&&(peran==='admin'||peran==='bendahara');
 const bolehTambahKeg=()=>canWrite&&(peran==='admin'||peran.startsWith('koor:'));
 const bolehKeg=k=>bolehTambahKeg()&&(!peran.startsWith('koor:')||k?.divisi===peran.slice(5));
-const AKSES={admin:['tugas','monitoring','rencana','kegiatan','keuangan','laporan','review','akun'],sekretaris:['tugas','monitoring','rencana','laporan','review'],bendahara:['tugas','keuangan','rencana'],koor:['tugas','monitoring','rencana','kegiatan'],lihat:['tugas']};
+const AKSES={admin:['tugas','monitoring','rencana','kegiatan','keuangan','laporan','review','akun'],sekretaris:['tugas','monitoring','rencana','laporan','review'],bendahara:['tugas','keuangan','monitoring','rencana'],koor:['tugas','monitoring','rencana','kegiatan'],lihat:['tugas']};
 const menu=()=>AKSES[peran.startsWith('koor:')?'koor':peran]||AKSES.lihat;
-const lingkup=p=>peran==='admin'||(peran==='sekretaris'?p.divisi===DIV_PH:peran==='koor:'+p.divisi);
+const lingkup=p=>peran==='admin'||(peran==='sekretaris'?p.divisi===DIV_PH:peran==='bendahara'?urusanKas(p):peran==='koor:'+p.divisi);
 const urusanKas=p=>p.divisi===DIV_PH&&/\bkas\b/i.test(p.nama);
 const bolehUbahRencana=p=>canWrite&&!!p&&(lingkup(p)||(peran==='bendahara'&&urusanKas(p)));
 const bolehLihatRencana=p=>lingkup(p)||(peran==='bendahara'&&urusanKas(p));
@@ -202,13 +202,13 @@ function kurangProker(p){
 function butirTugas(r){
   const b=data.filter(p=>pemilik(p)===r).map(p=>{const k=kurangProker(p);return{ok:!k.length,t:`Progres ${p.nama}${k.length?': belum ada '+k.join(', '):''}`}});
   if(r==='sekretaris')WAJIB_SEK.forEach(k=>b.push({ok:!!info[k]||!!berkasDari('lpj:'+k).length,t:'Isian LPJ: '+labelIsian(k)}));
-  if(r==='bendahara'){b.push({ok:adaSaldo(),t:'Saldo awal'},{ok:kas.length>0,t:'Transaksi pemasukan dan pengeluaran di buku kas'},{ok:kas.length>0&&kas.every(x=>x.bukti||berkasDari('kas:'+x.id).length),t:'Bukti pada setiap transaksi'})}
+  if(r==='bendahara'){b.push({ok:adaSaldo(),t:'Saldo awal'},{ok:kas.some(x=>x.jenis==='masuk'&&x.sumber===SUMBER_KAS),t:'Pemasukan dari penarikan kas anggota'},{ok:kas.length>0,t:'Transaksi pemasukan dan pengeluaran di buku kas'},{ok:kas.length>0&&kas.every(x=>x.bukti||berkasDari('kas:'+x.id).length),t:'Bukti pada setiap transaksi'})}
   if(r==='admin'){const c=data.filter(p=>p.catatan).length;b.push({ok:!c,t:c?`Cek catatan "Perlu dicek" pada ${c} proker di Rencana & KPI`:'Catatan rencana proker sudah beres'})}
   return b;
 }
 const URAIAN={admin:['Akses ke semua menu dan semua isian','Mengatur nama petugas','Mengubah semua rencana dan KPI; hanya Admin yang menambah dan menghapus proker','Memeriksa hasil akhir di Review PDF'],
- sekretaris:['Rencana, KPI, dan progres proker Pengurus Harian, termasuk uang kas','Isian LPJ, identitas, pengesahan, dan kop surat','Mengedit narasi LPJ selain bagian keuangan','Melihat hasil setiap divisi, Laporan, dan Review PDF'],
- bendahara:['Saldo awal dan buku kas','Bukti transaksi, catatan keuangan, dan lampiran keuangan','Mengubah rencana dan KPI proker uang kas'],
+ sekretaris:['Rencana, KPI, dan progres proker Pengurus Harian (uang kas diisi Bendahara)','Isian LPJ, identitas, pengesahan, dan kop surat','Mengedit narasi LPJ selain bagian keuangan','Melihat hasil setiap divisi, Laporan, dan Review PDF'],
+ bendahara:['Rencana, KPI, dan progres proker uang kas','Mencatat pemasukan dari penarikan kas anggota','Saldo awal dan buku kas','Bukti transaksi, catatan keuangan, dan lampiran keuangan'],
  koor:['Mengubah rencana dan KPI serta mengisi progres proker divisinya','Mencatat kegiatan tambahan divisinya']};
 const kunciNama=r=>r==='admin'?'petAdmin':r.startsWith('koor:')?'koor_'+r.slice(5):r;
 function tugas(){
@@ -611,8 +611,32 @@ function keuangan(){
   const m=jumlah(kas.filter(x=>x.jenis==='masuk')),k=jumlah(kas.filter(x=>x.jenis==='keluar'));
   return `<h2>Buku kas</h2><p class="small">Transaksi di sini menjadi Laporan Keuangan (Bab V). Isian anggaran terpakai di proker tidak otomatis masuk ke buku kas.</p>
   <p>Saldo awal: <strong>${adaSaldo()?rp(info.saldoAwal):'belum diisi'}</strong>. Pemasukan: <strong>${rp(m)}</strong>. Pengeluaran: <strong>${rp(k)}</strong>. Saldo akhir: <strong>${adaSaldo()?uang(+info.saldoAwal+m-k):'menunggu saldo awal'}</strong>.</p>
-  ${bolehKas()?'<div class="actions"><button class="pri" data-kas="">Tambah transaksi</button></div>':''}
-  <div class="list">${urutKas().filter(x=>!fKas||x.jenis===fKas).map(x=>`<article class="item"><div class="top"><div><h3>${esc(x.uraian)}</h3><p class="small">${esc(fmtTgl(x.tanggal))}, ${x.jenis==='masuk'?'sumber':'pos'}: ${esc(x.sumber)}</p></div><span class="tag ${x.jenis==='masuk'?'tercapai':'belum'}">${x.jenis==='masuk'?'Masuk':'Keluar'} ${rp(x.jumlah)}</span></div><p class="small pre">Bukti: ${esc(x.bukti)||(berkasDari('kas:'+x.id).length?'berkas terlampir':'belum dicantumkan')}</p>${ringkasBerkas('kas:'+x.id)}${bolehKas()?`<div class="actions"><button data-kas="${esc(x.id)}">Ubah transaksi</button></div>`:''}</article>`).join('')||(fKas?'<p>Tidak ada transaksi jenis ini.</p>':'<p>Belum ada transaksi. Mulai dari pemasukan, misalnya kas atau dana kegiatan.</p>')}</div>`;
+  ${penarikan().length?`<p class="small">Penarikan kas tercatat: <strong>${penarikan().length}</strong> kali, total <strong>${rp(jumlah(penarikan()))}</strong>.</p>`:''}
+  ${bolehKas()?'<div class="actions"><button class="pri" data-kas="tarik">Catat penarikan kas</button><button data-kas="">Tambah transaksi lain</button></div>':''}
+  <div class="list">${urutKas().filter(x=>!fKas||x.jenis===fKas).map(x=>`<article class="item"><div class="top"><div><h3>${esc(x.uraian)}</h3><p class="small">${esc(fmtTgl(x.tanggal))}, ${x.jenis==='masuk'?'sumber':'pos'}: ${esc(x.sumber)}</p></div><span class="tag ${x.jenis==='masuk'?'tercapai':'belum'}">${x.jenis==='masuk'?'Masuk':'Keluar'} ${rp(x.jumlah)}</span></div><p class="small pre">Bukti: ${esc(x.bukti)||(berkasDari('kas:'+x.id).length?'berkas terlampir':'belum dicantumkan')}</p>${ringkasBerkas('kas:'+x.id)}${bolehKas()?`<div class="actions"><button data-kas="${esc(x.id)}">${x.sumber===SUMBER_KAS&&x.kasN?'Ubah penarikan':'Ubah transaksi'}</button></div>`:''}</article>`).join('')||(fKas?'<p>Tidak ada transaksi jenis ini.</p>':'<p>Belum ada transaksi. Mulai dari pemasukan, misalnya kas atau dana kegiatan.</p>')}</div>`;
+}
+const SUMBER_KAS='Penarikan kas';
+const penarikan=()=>kas.filter(x=>x.sumber===SUMBER_KAS&&x.kasN);
+function formPenarikan(x){
+  const t=x||{},l=[...penarikan()].sort((a,b)=>String(b.tanggal).localeCompare(String(a.tanggal)))[0]||{};
+  let idBaru='';
+  const hitungTotal=()=>{const n=num(val('kasN')),r=num(val('kasIuran'));$('#kasTotal').textContent=rp(n*r)};
+  openDialog(x?'Ubah penarikan kas':'Catat penarikan kas',
+    '<p class="small">Pemasukan dari iuran kas anggota. Total dihitung otomatis dan masuk ke buku kas sebagai pemasukan.</p>'+
+    field('tanggal','Tanggal penarikan',t.tanggal,'date')+field('kasPeriode','Periode',t.kasPeriode,'text','(misalnya Januari 2027 atau Minggu ke-2)')+
+    field('kasN','Jumlah anggota yang membayar',t.kasN??l.kasN,'number')+field('kasIuran','Iuran per anggota (Rp)',t.kasIuran??l.kasIuran,'number')+
+    '<p>Total pemasukan: <strong id="kasTotal">'+rp(num(t.kasN??l.kasN)*num(t.kasIuran??l.kasIuran))+'</strong></p>'+
+    field('bukti','Keterangan atau bukti',t.bukti,'area','(misalnya daftar yang sudah membayar)')+widgetBerkas('kas:'+(x?x.id:'baru'),'Berkas bukti penarikan'),
+    async()=>{
+      const n=Math.round(num(val('kasN'))),r=num(val('kasIuran')),p=val('kasPeriode'),tg=val('tanggal');
+      if(!tg||!p)stop('Tanggal dan periode wajib diisi.');
+      if(n<1||r<1)stop('Jumlah anggota dan iuran per anggota harus lebih dari 0.');
+      const o={tanggal:tg,jenis:'masuk',sumber:SUMBER_KAS,uraian:`Penarikan kas ${p}: ${n} anggota x ${rp(r)}`,jumlah:n*r,bukti:val('bukti'),kasN:n,kasIuran:r,kasPeriode:p};
+      let id=x?.id||idBaru;
+      if(id)await db.doc('keuangan/'+id).update(o);else id=idBaru=(await db.collection('keuangan').add(o)).id;
+      await unggahAntre('kas:'+id)
+    },x?async()=>{await hapusBerkasKonteks('kas:'+x.id);await db.doc('keuangan/'+x.id).delete()}:null,'Hapus penarikan');
+  ['kasN','kasIuran'].forEach(k=>$('#'+k).addEventListener('input',hitungTotal));
 }
 function formKas(x){
   const q=x||{jenis:'masuk'};
@@ -1190,7 +1214,8 @@ document.addEventListener('click',async e=>{
   }else if(b.id==='unduh'){
     try{await siapkanGambar();await dl.save({filename:'LPJ-HMP-HKI-Kabinet-Nawasena.docx',data:docx(isiLaporan())});$('#aksi').textContent='Tersimpan.'}catch(err){if(err.code!=='declined')$('#aksi').textContent='Unduhan gagal. Gunakan tombol salin.'}
   }else if(b.dataset.lpj)formLpj(b.dataset.lpj);
-  else if(b.dataset.kas!==undefined)formKas(kas.find(x=>x.id===b.dataset.kas));
+  else if(b.dataset.kas==='tarik')formPenarikan();
+  else if(b.dataset.kas!==undefined){const x=kas.find(v=>v.id===b.dataset.kas);if(x&&x.sumber===SUMBER_KAS&&x.kasN)formPenarikan(x);else formKas(x)}
 });
 document.addEventListener('change',e=>{if(e.target.id==='fStat'){fStat=e.target.value;render()}});
 addEventListener('hashchange',render);
@@ -1222,4 +1247,5 @@ render();
   },()=>{clearTimeout(timer);msg.hidden=false;msg.textContent='Data gagal dimuat. Muat ulang halaman untuk mencoba lagi.'});
 })();
 </script>
+
 </body></html>

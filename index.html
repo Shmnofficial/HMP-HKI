@@ -130,6 +130,7 @@ body.tamu .side,body.tamu .topbar{display:none}body.tamu .shell{display:block;mi
 .login-kaki{margin:22px 0 0;font-size:.78rem;color:var(--muted);text-align:center;line-height:1.4}
 @media(max-width:760px){.login{grid-template-columns:1fr;min-height:0;margin-top:0}.login-kiri{min-height:0;aspect-ratio:16/10}.login-teks p{font-size:1rem}.login-kanan::before{display:none}.login-titik{bottom:10px}}
 @media(prefers-reduced-motion:reduce){.login-kiri .slide{transition:none}}
+table.rubrik{width:100%;border-collapse:collapse;font-size:.85rem;margin:.4rem 0}table.rubrik th,table.rubrik td{border:1px solid #cbd5c0;padding:.35rem .5rem;text-align:left;vertical-align:top}.cek{display:flex;gap:.5rem;align-items:center;margin:.6rem 0}.cek input{width:auto}.tabel-scroll{overflow-x:auto}h3.sub{margin:.8rem 0 .2rem}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&family=Source+Sans+3:wght@400;600&display=swap">
 <div class="shell">
@@ -156,12 +157,35 @@ const rp=v=>'Rp'+Math.round(num(v)).toLocaleString('id-ID');
 const DIVS=['Pengurus Harian','Divisi Pendidikan','Divisi Media','Divisi Talent'];
 const KAT=['Dana / anggaran','Waktu / jadwal bentrok','SDM / partisipasi','Koordinasi internal','Perizinan / pihak luar','Sarana / peralatan','Lainnya'];
 const LABEL={tercapai:'Berhasil',belum:'Belum berhasil',kosong:'Belum dinilai'};
-const ambang=()=>{const a=Number(info&&info.ambang);return a>0&&a<=100?a:80};
-const nilaiOto=(real,target)=>num(real)>0&&num(target)>0?(Math.min(num(real)/num(target),1)*100>=ambang()?'tercapai':'belum'):'kosong';
-const st=p=>p.nilai==='tercapai'||p.nilai==='belum'?p.nilai:nilaiOto(p.realisasi,p.target);
-const otomatis=p=>p.nilai!=='tercapai'&&p.nilai!=='belum';
+const ambang=()=>{const a=Number(info&&info.ambangSkor);return a>0&&a<=100?a:75};
+const WAKTU=[['tepat','Tepat jadwal',100],['ringan','Bergeser atau terlambat ringan (sampai 1 minggu)',70],['berat','Terlambat lebih dari 1 minggu',40],['batal','Tidak terlaksana sesuai rencana',0]];
+const RUBRIK=[['90–100','Sangat baik','Target tercapai penuh, tepat jadwal, anggaran efisien, peserta sangat puas.'],['75–89','Baik','Target hampir atau sepenuhnya tercapai dengan kendala kecil pada waktu, anggaran, atau kepuasan.'],['60–74','Cukup','Target tercapai sebagian atau ada kendala nyata pada waktu, anggaran, atau kepuasan.'],['0–59','Kurang','Target jauh dari tercapai atau banyak kriteria tidak terpenuhi; perlu evaluasi dan tindak lanjut.']];
+const penil=p=>p.penilaian||null;
+const statusVerif=p=>{const x=penil(p);return x&&x.status||'draf'};
+const skorFinal=p=>{const x=penil(p);return x&&x.status==='disetujui'&&x.setuju&&Number.isFinite(+x.setuju.n)?x.setuju:null};
+const st=p=>{const z=skorFinal(p);if(z)return z.n>=ambang()?'tercapai':'belum';return !penil(p)&&(p.nilai==='tercapai'||p.nilai==='belum')?p.nilai:'kosong'};
+const rubrikHtml=()=>`<p class="small">Skor 0–100 per proker = keterlaksanaan ${bobotPersen('capaian')}% + efisiensi anggaran ${bobotPersen('anggaran')}% + ketepatan waktu ${bobotPersen('waktu')}% + kepuasan peserta ${bobotPersen('kepuasan')}%. Hanya proker yang sudah <strong>diverifikasi</strong> yang dihitung. Skor divisi dan kabinet adalah rata-rata tertimbang menurut bobot proker. Proker berhasil bila skor ≥ ${ambang()}.</p><div class="tabel-scroll"><table class="rubrik"><thead><tr><th>Skor</th><th>Predikat</th><th>Makna</th></tr></thead><tbody>${RUBRIK.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td><td>${x[2]}</td></tr>`).join('')}</tbody></table></div>`;
 const capaian=p=>num(p.target)?Math.min(num(p.realisasi)/num(p.target),1):0;
 const pct=x=>Math.round(x*100)+'%';
+const KRIT=[['capaian','Keterlaksanaan / partisipasi (realisasi dibanding target)',40],['anggaran','Efisiensi anggaran (tidak melebihi rencana)',20],['waktu','Ketepatan waktu pelaksanaan',20],['kepuasan','Kepuasan peserta (survei)',20]];
+const bobot=()=>{const b=info&&info.bobot||{};const o={};KRIT.forEach(([k,,d])=>o[k]=Number.isFinite(+b[k])&&b[k]!==''&&+b[k]>=0?+b[k]:d);return o};
+const bobotPersen=k=>{const w=bobot(),t=Object.values(w).reduce((a,b)=>a+b,0);return t?Math.round(w[k]/t*100):0};
+const predikat=n=>n>=90?'Sangat baik':n>=75?'Baik':n>=60?'Cukup':'Kurang';
+function hitungSkor(p,pen){
+  pen=pen||penil(p)||{};
+  const w0=WAKTU.find(x=>x[0]===pen.waktu),kp=num(pen.kepuasan);
+  if(!w0||!(kp>0)||!(num(p.realisasi)>0))return null;
+  const a=num(p.anggaran),t=num(p.terpakai);
+  const k={capaian:capaian(p),anggaran:a?(t<=a?1:Math.max(0,1-(t-a)/a)):(t?0:1),waktu:w0[2]/100,kepuasan:Math.min(kp,5)/5},w=bobot(),tot=Object.values(w).reduce((x,y)=>x+y,0);
+  if(!tot)return null;
+  const n=KRIT.reduce((x,[c])=>x+k[c]*w[c],0)/tot*100;
+  return{n:Math.round(n),k,pred:predikat(n)};
+}
+const skor=skorFinal;
+const bp=p=>{const b=+p.bobotProker;return b>0?b:1};
+const rataSkor=l=>{const v=l.map(p=>({z:skorFinal(p),b:bp(p)})).filter(x=>x.z);const tb=v.reduce((a,x)=>a+x.b,0);return v.length?{n:Math.round(v.reduce((a,x)=>a+x.z.n*x.b,0)/tb),jml:v.length}:null};
+const bolehVerif=p=>canWrite&&!!p&&(peran==='admin'||(peran==='sekretaris'&&pemilik(p)!=='sekretaris'));
+const antreVerif=()=>data.filter(p=>statusVerif(p)==='diajukan'&&bolehVerif(p));
 function hitung(l){
   const n=l.length,c=k=>l.filter(p=>st(p)===k).length,sum=k=>l.reduce((a,p)=>a+num(p[k]),0);
   return{n,ok:c('tercapai'),bad:c('belum'),idle:c('kosong'),sukses:n?c('tercapai')/n:0,keg:n?l.reduce((a,p)=>a+capaian(p),0)/n:0,ang:sum('anggaran'),pakai:sum('terpakai')};
@@ -210,7 +234,7 @@ function butirTugas(r){
   return b;
 }
 const URAIAN={admin:['Akses ke semua menu dan semua isian','Mengatur nama petugas','Mengubah semua rencana dan KPI; hanya Admin yang menambah dan menghapus proker','Memeriksa hasil akhir di Review PDF'],
- sekretaris:['Rencana, KPI, dan progres proker Pengurus Harian (uang kas diisi Bendahara)','Isian LPJ, identitas, pengesahan, dan kop surat','Mengedit narasi LPJ selain bagian keuangan','Melihat hasil setiap divisi, Laporan, dan Review PDF'],
+ sekretaris:['Rencana, KPI, dan progres proker Pengurus Harian (uang kas diisi Bendahara)','Isian LPJ, identitas, pengesahan, dan kop surat','Mengedit narasi LPJ selain bagian keuangan','Memverifikasi penilaian proker yang diajukan divisi (selain proker Pengurus Harian)','Melihat hasil setiap divisi, Laporan, dan Review PDF'],
  bendahara:['Rencana, KPI, dan progres proker uang kas','Mencatat pemasukan dari penarikan kas anggota','Saldo awal dan buku kas','Bukti transaksi, catatan keuangan, dan lampiran keuangan'],
  koor:['Mengubah rencana dan KPI serta mengisi progres proker divisinya','Mencatat kegiatan tambahan divisinya']};
 const kunciNama=r=>r==='admin'?'petAdmin':r.startsWith('koor:')?'koor_'+r.slice(5):r;
@@ -275,18 +299,23 @@ function formKegiatan(k){
     },k?async()=>{await hapusBerkasKonteks('keg:'+k.id);await db.doc('kegiatan/'+k.id).delete()}:null,'Hapus kegiatan');
 }
 const barisTgl=v=>`<div class="tgl"><input type="date" aria-label="Tanggal pelaksanaan" value="${esc(v)}"><button type="button" data-buang>Hapus</button></div>`;
+function antreVerifHtml(){
+  const l=antreVerif();if(!l.length)return '';
+  return `<h2 id="sec-verif">Menunggu verifikasi (${l.length})</h2><div class="list">${l.map(p=>{const z=hitungSkor(p);return `<article class="item"><div class="top"><div><h3>${esc(p.nama)}</h3><p class="small">${esc(p.divisi)} · diajukan oleh ${esc((penil(p).diajukan||{}).oleh||'-')}</p></div></div><p class="small">${z?`Skor pratinjau ${z.n}/100 (${z.pred})`:''}</p><div class="actions"><button class="pri" data-verif="${esc(p.id)}">Verifikasi</button></div></article>`}).join('')}</div>`;
+}
 function monitoring(){
   const semua=peran==='admin'||peran==='sekretaris',h=hitung(semua?data:prokerAkses());
   const rows=prokerAkses().filter(p=>(!fDiv||p.divisi===fDiv)&&(!fStat||st(p)===fStat));
-  return `<div class="stats" id="sec-ringkasan">
+  return `${antreVerifHtml()}<div class="stats" id="sec-ringkasan">
   <div class="stat"><b>${pct(h.sukses)}</b><span>Proker berhasil (${h.ok} dari ${h.n})</span></div>
   <div class="stat"><b>${pct(h.keg)}</b><span>Rata-rata keterlaksanaan kegiatan</span></div>
   <div class="stat"><b>${h.bad} / ${h.idle}</b><span>Belum berhasil / belum dinilai</span></div>
   <div class="stat"><b>${h.ang?pct(h.pakai/h.ang):'0%'}</b><span>Anggaran terpakai: ${rp(h.pakai)} dari ${rp(h.ang)}</span></div></div>
   <h2 id="sec-hasil">${semua?'Hasil setiap divisi':'Hasil divisi Anda'}</h2><div class="panel">${(semua?divs():divsAkses()).map(d=>{const x=hitung(data.filter(p=>p.divisi===d));return `<div class="div-row"><strong>${esc(d)}</strong><div class="bar"><i style="width:${x.sukses*100}%"></i></div><span>${pct(x.sukses)} (${x.ok}/${x.n})</span></div>`}).join('')}</div>
-  <h2 id="sec-progres">${peran==='sekretaris'?'Progres proker Pengurus Harian':'Progres proker'}${fDiv?': '+esc(fDiv):''}</h2><div class="filters">${peran==='admin'?`<button data-ambang>Ambang berhasil: ${ambang()}%</button>`:''}<select id="fStat" aria-label="Filter status"><option value="">Semua status</option>${Object.entries(LABEL).map(([k,v])=>`<option value="${k}" ${k===fStat?'selected':''}>${v}</option>`).join('')}</select></div>
+  <h2 id="sec-skor">Skor penilaian proker</h2><div class="panel">${(()=>{const ds=(semua?divs():divsAkses()).map(d=>({d,z:rataSkor(data.filter(p=>p.divisi===d))})).sort((a,b)=>(b.z?b.z.n:-1)-(a.z?a.z.n:-1));const g=rataSkor(semua?data:prokerAkses());return `${rubrikHtml()}`+(g?`<p><strong>Rata-rata skor: ${g.n} (${predikat(g.n)})</strong> dari ${g.jml} proker yang sudah diverifikasi (tertimbang bobot proker)</p>`:'<p class="small">Belum ada proker yang skornya diverifikasi.</p>')+ds.map((x,i)=>`<div class="div-row"><strong>${x.z?(i+1)+'. ':''}${esc(x.d)}</strong><div class="bar"><i style="width:${x.z?x.z.n:0}%"></i></div><span>${x.z?x.z.n+' ('+predikat(x.z.n)+')':'belum ada'}</span></div>`).join('')+(peran==='admin'?'<div class="actions"><button data-bobot>Atur bobot penilaian</button></div>':'')})()}</div>
+  <h2 id="sec-progres">${peran==='sekretaris'?'Progres proker Pengurus Harian':'Progres proker'}${fDiv?': '+esc(fDiv):''}</h2><div class="filters">${peran==='admin'?`<button data-ambang>Ambang berhasil: skor ${ambang()}</button>`:''}<select id="fStat" aria-label="Filter status"><option value="">Semua status</option>${Object.entries(LABEL).map(([k,v])=>`<option value="${k}" ${k===fStat?'selected':''}>${v}</option>`).join('')}</select></div>
   <div class="list">${rows.map(p=>`<article class="item"><div class="top"><div><h3>${esc(p.nama)}</h3><p class="small">${esc(p.divisi)}</p></div>${tag(p)}</div>
-  <div class="bar"><i style="width:${capaian(p)*100}%"></i></div><p class="small">Terlaksana ${num(p.realisasi)} dari ${num(p.target)} ${esc(p.satuan)} (${pct(capaian(p))})</p><p class="small">Tanggal pelaksanaan: ${tglList(p).join('; ')||'belum dicatat'}</p>
+  ${(()=>{const f=skorFinal(p),z=f||hitungSkor(p),sv=statusVerif(p),pn=penil(p)||{};const lb={draf:'Draf (belum diajukan)',diajukan:'Menunggu verifikasi',disetujui:'Terverifikasi',ditolak:'Dikembalikan, perlu perbaikan'}[sv];return `<p class="small"><strong>Verifikasi: ${lb}</strong>${pn.setuju&&pn.setuju.oleh?' oleh '+esc(pn.setuju.oleh)+(pn.setuju.mandiri?' (diajukan dan disetujui orang yang sama)':''):''}</p>`+(z?`<p class="small"><strong>Skor: ${z.n}/100 (${z.pred})${f?'':' – pratinjau, belum final'}</strong> · ${KRIT.map(([c,nm])=>nm.split(' (')[0].split(' / ')[0].toLowerCase()+' '+pct(z.k[c])).join(' · ')}</p>`:'<p class="small">Skor: belum dihitung (isi realisasi, ketepatan waktu, dan kepuasan di form progres)</p>')+(sv==='ditolak'&&pn.catatan?`<p class="pre"><strong>Catatan verifikator:</strong> ${esc(pn.catatan)}</p>`:'')+(bolehVerif(p)&&sv==='diajukan'?`<div class="actions"><button class="pri" data-verif="${esc(p.id)}">Verifikasi</button></div>`:'')})()}<div class="bar"><i style="width:${capaian(p)*100}%"></i></div><p class="small">Terlaksana ${num(p.realisasi)} dari ${num(p.target)} ${esc(p.satuan)} (${pct(capaian(p))})</p><p class="small">Tanggal pelaksanaan: ${tglList(p).join('; ')||'belum dicatat'}</p>
   <p class="pre"><strong>KPI:</strong> ${esc(p.kpi)}</p>${p.kendala?`<p class="pre"><strong>Kendala:</strong> ${esc(p.kendala)}</p>`:''}
   <p class="small">Pengisi: ${esc(namaPeran(pemilik(p)))}</p>${ringkasBerkas('proker:'+p.id)}
   ${bolehProker(p)?`<div class="actions"><button class="pri" data-prog="${esc(p.id)}">Isi progres</button></div>`:''}</article>`).join('')||'<p>Tidak ada proker pada filter ini.</p>'}</div>`;
@@ -401,7 +430,7 @@ document.addEventListener('click',async e=>{
   const r=berkas.find(v=>v.id===b.dataset.hapusBerkas),status=b.closest('.berkas').querySelector('.berkas-status');
   if(!r||!bolehBerkas(r.konteks))return;
   const p=data.find(v=>'proker:'+v.id===r.konteks);
-  if(p&&st(p)==='tercapai'&&!p.buktiCatatan&&berkasDari(r.konteks).length===1){status.textContent='Ini satu-satunya bukti proker yang dinilai berhasil. Unggah penggantinya atau isi bukti teks dulu.';return}
+  if(p&&(st(p)==='tercapai'||statusVerif(p)==='diajukan')&&berkasDari(r.konteks).length===1){status.textContent='Ini satu-satunya berkas bukti proker yang sedang diajukan atau sudah terverifikasi. Unggah penggantinya dulu.';return}
   if(!b.dataset.yakin){b.dataset.yakin='1';b.textContent='Klik lagi untuk menghapus permanen';return}
   b.disabled=true;
   try{await hapusBerkas(r);segarkanWidget()}catch{b.disabled=false;status.textContent='Gagal menghapus. Coba lagi.'}
@@ -830,6 +859,9 @@ function isiLaporan(edit){
    +judulSub('6.1 Evaluasi Kinerja Ketua dan Wakil Ketua')+isi('evKetua','Evaluasi Ketua dan Wakil Ketua')
    +judulSub('6.2 Evaluasi Kinerja Sekretaris dan Bendahara')+isi('evSekben','Evaluasi Sekretaris dan Bendahara')
    +judulSub('6.3 Evaluasi Kinerja Setiap Divisi')+tbl('2737,1300,1300,2600',['Bidang','Proker','Berhasil','Keterlaksanaan'],ds.map(d=>{const x=hitung(data.filter(p=>p.divisi===d));return[esc(d),x.n,`${x.ok} (${pct(x.sukses)})`,pct(x.keg)]}))+isi('evDivisi','Evaluasi Kinerja Setiap Divisi')
+   +judulSub('Skor Penilaian Program Kerja')+`<p>Skor dihitung dari keterlaksanaan ${bobotPersen('capaian')}%, efisiensi anggaran ${bobotPersen('anggaran')}%, ketepatan waktu ${bobotPersen('waktu')}%, dan kepuasan peserta ${bobotPersen('kepuasan')}%. Hanya proker yang telah diverifikasi yang dihitung; program dinyatakan berhasil bila skor mencapai ${ambang()} atau lebih.</p>`+tbl('3300,800,1200,3700',['Program kerja','Skor','Predikat','Keterangan'],data.map(p=>{const z=skorFinal(p),sv=statusVerif(p);return[esc(p.nama),z?z.n:'-',z?z.pred:'Belum diverifikasi',z?`Keterlaksanaan ${pct(z.k.capaian)}, anggaran ${pct(z.k.anggaran)}, waktu ${pct(z.k.waktu)}, kepuasan ${pct(z.k.kepuasan)}`:({diajukan:'Menunggu verifikasi',ditolak:'Dikembalikan untuk diperbaiki'}[sv]||'Belum diajukan')]}))
+   +judulSub('Skor Tertimbang per Divisi dan Kabinet')+(()=>{const g=rataSkor(data);return `<p>${g?`Skor kabinet (tertimbang bobot proker): <strong>${g.n} (${predikat(g.n)})</strong> dari ${g.jml} proker terverifikasi.`:'Belum ada proker yang skornya diverifikasi.'}</p>`})()+tbl('3500,1500,1500,2500',['Bidang','Skor tertimbang','Predikat','Proker terverifikasi'],ds.map(d=>{const l=data.filter(p=>p.divisi===d),g=rataSkor(l);return[esc(d),g?g.n:'-',g?predikat(g.n):'Belum ada',`${g?g.jml:0} dari ${l.length}`]}))
+   +judulSub('Rubrik Penilaian')+tbl('1300,1500,6200',['Skor','Predikat','Makna'],RUBRIK.map(x=>[x[0],x[1],x[2]]))
    +judulSub('6.4 Evaluasi Keaktifan Pengurus')+isi('evAktif','Evaluasi Keaktifan Pengurus')
    +judulSub('6.5 Evaluasi Komunikasi dan Koordinasi')+isi('evKomunikasi','Evaluasi Komunikasi dan Koordinasi')
    +judulSub('6.6 Evaluasi Pelaksanaan Program Kerja')+`<p>Sebanyak ${h.ok} dari ${h.n} program berhasil (${pct(h.sukses)}) dengan rata-rata keterlaksanaan ${pct(h.keg)}.</p>`+(gagal.length?'<p>Program yang belum berhasil beserta kendalanya:</p>'+daftar(gagal.map(p=>`${nama(p)}: ${esc(titik(satu(p.kendala)))||'kendala belum dicatat.'}`)):'')+(idle.length?`<p>Program yang belum dinilai: ${gabung(idle.map(nama))}.</p>`:'')+tambahan('evProker')
@@ -1159,25 +1191,63 @@ function openDialog(title,body,onSave,onDelete,teksHapus='Hapus proker'){
 }
 const stop=m=>{throw{user:m}};
 function formProgres(p){
+  const pn=penil(p)||{};
   openDialog('Progres: '+p.nama,
     `<p class="small pre">KPI: ${esc(p.kpi)}\nBukti yang diminta: ${esc(p.bukti)||'belum ditentukan'}</p>`+
     field('realisasi',`Realisasi (target ${num(p.target)} ${esc(p.satuan)})`,num(p.realisasi),'number')+
     `<label>Tanggal pelaksanaan <small>(satu baris untuk tiap pelaksanaan)</small></label><div id="tglBox">${(p.tanggalList?.length?p.tanggalList:['']).map(barisTgl).join('')}</div><div class="actions"><button type="button" id="tambahTgl">Tambah tanggal</button></div>`+
     field('tempat','Tempat pelaksanaan',p.tempat)+field('sasaranPeserta','Sasaran (peserta / penerima manfaat)',p.sasaranPeserta??p.rinci?.sasaran,'area')+field('hasilCapaian','Hasil / capaian kegiatan',p.hasilCapaian,'area')+field('evaluasi','Evaluasi (kekurangan dan perbaikan)',p.evaluasi,'area')+
-    select('nilai','Penilaian KPI',p.nilai||'',[['',`Otomatis dari realisasi (berhasil jika terlaksana ≥ ${ambang()}% target)`],['tercapai','Tetapkan manual: KPI tercapai (berhasil)'],['belum','Tetapkan manual: KPI belum tercapai']])+
-    field('buktiCatatan','Bukti',p.buktiCatatan,'area','(keterangan atau tautan; wajib jika berhasil dan tidak ada berkas)')+widgetBerkas('proker:'+p.id,'Berkas bukti dan dokumentasi')+
-    field('kendala','Kendala',p.kendala,'area','(wajib jika belum berhasil)')+
+    `<h3 class="sub">Penilaian (KPI berbobot)</h3><p class="small">Skor otomatis: keterlaksanaan ${bobotPersen('capaian')}%, efisiensi anggaran ${bobotPersen('anggaran')}%, ketepatan waktu ${bobotPersen('waktu')}%, kepuasan peserta ${bobotPersen('kepuasan')}%. Berhasil bila skor terverifikasi ≥ ${ambang()}.</p>`+
+    select('waktu','Ketepatan waktu pelaksanaan',pn.waktu||'',[['','Pilih…'],...WAKTU.map(x=>[x[0],x[1]])])+
+    field('kepuasan','Skor kepuasan peserta (rata-rata survei, 1 sampai 5)',pn.kepuasan||'','number')+field('responden','Jumlah responden survei',pn.responden||'','number')+
+    field('buktiCatatan','Catatan bukti (opsional)',p.buktiCatatan,'area')+widgetBerkas('proker:'+p.id,`Berkas bukti (wajib bila skor ≥ ${ambang()}): dokumentasi, daftar hadir, hasil survei`)+
+    field('kendala','Kendala',p.kendala,'area','(wajib jika skor di bawah ambang)')+
     select('kategori','Jenis kendala',p.kategori||'',[['','Pilih jenis'],...KAT.map(k=>[k,k])])+
     field('solusi','Solusi / tindak lanjut',p.solusi,'area')+
-    field('terpakai','Anggaran terpakai (Rp)',num(p.terpakai),'number'),
+    field('terpakai','Anggaran terpakai (Rp)',num(p.terpakai),'number')+
+    `<p class="small"><strong>Status verifikasi: ${{draf:'draf, belum diajukan',diajukan:'menunggu verifikasi',disetujui:'terverifikasi',ditolak:'dikembalikan'}[statusVerif(p)]}</strong>${pn.catatan&&statusVerif(p)==='ditolak'?'<br>Catatan verifikator: '+esc(pn.catatan):''}${statusVerif(p)==='disetujui'?'<br>Mengubah isian setelah terverifikasi mengembalikan status ke draf.':''}</p><label class="cek"><input type="checkbox" id="ajukan"> Ajukan penilaian untuk diverifikasi (Sekretaris atau Admin)</label>`,
     async()=>{
-      const n=val('nilai'),eff=n||nilaiOto(val('realisasi'),p.target);
+      const real=num(val('realisasi')),terp=num(val('terpakai')),kp=num(val('kepuasan')),aju=$('#ajukan').checked;
       if(+val('realisasi')<0||+val('terpakai')<0)stop('Angka tidak boleh negatif.');
-      if(eff==='tercapai'&&!val('buktiCatatan')&&!berkasDari('proker:'+p.id).length)stop('Unggah berkas bukti atau isi keterangan bukti sebelum menandai proker berhasil.');
-      if(eff==='belum'&&!val('kendala'))stop('Isi kendala untuk proker yang belum berhasil.');
+      if(val('kepuasan')&&!(kp>=1&&kp<=5))stop('Skor kepuasan harus antara 1 dan 5.');
       if(val('kendala')&&!val('kategori'))stop('Pilih jenis kendala.');
       const tanggalList=[...document.querySelectorAll('#tglBox input')].map(i=>i.value).filter(Boolean).sort();
-      await db.doc('proker/'+p.id).update({tanggalList,tempat:val('tempat'),sasaranPeserta:val('sasaranPeserta'),hasilCapaian:val('hasilCapaian'),evaluasi:val('evaluasi'),realisasi:num(val('realisasi')),nilai:n,buktiCatatan:val('buktiCatatan'),kendala:val('kendala'),kategori:val('kategori'),solusi:val('solusi'),terpakai:num(val('terpakai')),diperbarui:new Date().toISOString()});
+      const prev=penil(p)||{};
+      let pen={waktu:val('waktu'),kepuasan:kp,responden:num(val('responden')),status:prev.status==='ditolak'?'ditolak':'draf',catatan:prev.status==='ditolak'?(prev.catatan||''):'',setuju:null,diajukan:prev.diajukan||null};
+      if(aju){
+        if(!tanggalList.length||!val('tempat')||!val('sasaranPeserta')||!val('hasilCapaian')||!(val('evaluasi')||val('solusi')))stop('Lengkapi tanggal, tempat, sasaran, hasil, dan evaluasi sebelum mengajukan.');
+        if(!(real>0))stop('Isi realisasi sebelum mengajukan.');
+        if(!val('waktu'))stop('Pilih ketepatan waktu pelaksanaan.');
+        if(!(kp>=1)||!(num(val('responden'))>0))stop('Isi skor kepuasan (1 sampai 5) dan jumlah responden survei.');
+        const z=hitungSkor({...p,realisasi:real,terpakai:terp},pen);
+        if(z.n>=ambang()&&!berkasDari('proker:'+p.id).length)stop('Unggah minimal satu berkas bukti (PDF/PNG/JPG) untuk proker yang dinilai berhasil.');
+        if(z.n<ambang()&&!val('kendala'))stop('Skor di bawah ambang: isi kendala dan jenis kendala.');
+        pen.status='diajukan';pen.catatan='';pen.diajukan={oleh:akun?akun.nama:namaPeran(peran),tgl:new Date().toISOString()};
+      }
+      await db.doc('proker/'+p.id).update({tanggalList,tempat:val('tempat'),sasaranPeserta:val('sasaranPeserta'),hasilCapaian:val('hasilCapaian'),evaluasi:val('evaluasi'),realisasi:real,penilaian:pen,buktiCatatan:val('buktiCatatan'),kendala:val('kendala'),kategori:val('kategori'),solusi:val('solusi'),terpakai:terp,diperbarui:new Date().toISOString()});
+    });
+}
+function formVerif(p){
+  const pn=penil(p)||{},z=hitungSkor(p),nb=berkasDari('proker:'+p.id).length;
+  if(!z||statusVerif(p)!=='diajukan')return;
+  openDialog('Verifikasi: '+p.nama,
+    `<p class="small">${esc(p.divisi)} · diajukan oleh ${esc((pn.diajukan||{}).oleh||'-')}</p><p><strong>Skor ${z.n}/100 (${z.pred})</strong>, ${z.n>=ambang()?'dinyatakan berhasil':'di bawah ambang '+ambang()+', belum berhasil'}</p><ul>${KRIT.map(([c,nm])=>`<li>${esc(nm)} (bobot ${bobotPersen(c)}%): ${pct(z.k[c])}</li>`).join('')}</ul>
+    <p class="small">Terlaksana ${num(p.realisasi)} dari ${num(p.target)} ${esc(p.satuan)}. Anggaran terpakai ${rp(p.terpakai)} dari ${rp(p.anggaran)}. Kepuasan ${num(pn.kepuasan)} dari 5 (${num(pn.responden)} responden).</p>
+    <p class="pre"><strong>Hasil:</strong> ${esc(p.hasilCapaian)||'-'}</p><p class="pre"><strong>Evaluasi:</strong> ${esc(p.evaluasi)||'-'}</p>${p.kendala?`<p class="pre"><strong>Kendala:</strong> ${esc(p.kendala)}</p>`:''}
+    ${nb?ringkasBerkas('proker:'+p.id):'<p class="err">Belum ada berkas bukti.</p>'}`+
+    select('putusan','Keputusan','setuju',[['setuju','Setujui (skor menjadi final)'],['kembali','Kembalikan untuk diperbaiki']])+field('catatanV','Catatan verifikator','','area','(wajib jika dikembalikan)'),
+    async()=>{
+      const baru=data.find(x=>x.id===p.id),pb=penil(baru)||{};
+      if(statusVerif(baru)!=='diajukan')stop('Status proker ini sudah berubah. Tutup dan buka lagi.');
+      const oleh=akun?akun.nama:namaPeran(peran),mandiri=!!(pb.diajukan&&akun&&pb.diajukan.oleh===akun.nama);
+      if(val('putusan')==='setuju'){
+        const zz=hitungSkor(baru);if(!zz)stop('Data penilaian belum lengkap.');
+        if(zz.n>=ambang()&&!berkasDari('proker:'+p.id).length)stop('Berkas bukti belum ada, proker tidak bisa disetujui.');
+        await db.doc('proker/'+p.id).update({penilaian:{...pb,status:'disetujui',catatan:val('catatanV'),setuju:{n:zz.n,k:zz.k,pred:zz.pred,oleh,tgl:new Date().toISOString(),mandiri}}});
+      }else{
+        if(!val('catatanV'))stop('Tulis catatan agar pengaju tahu apa yang perlu diperbaiki.');
+        await db.doc('proker/'+p.id).update({penilaian:{...pb,status:'ditolak',catatan:val('catatanV'),setuju:null}});
+      }
     });
 }
 document.addEventListener('click',e=>{
@@ -1190,13 +1260,15 @@ function formRencana(p){
     field('nama','Nama proker',q.nama)+select('divisi','Divisi',q.divisi,(bolehRencana()?[...new Set([...DIVS,q.divisi])]:[q.divisi]).map(d=>[d,d]))+
     (r?field('hasil','Hasil',r.hasil,'area')+field('sasaran','Sasaran',r.sasaran,'area')+field('pengelolaan','Pengelolaan',r.pengelolaan,'area')+field('dampak','Dampak',r.dampak,'area'):field('deskripsi','Deskripsi',q.deskripsi,'area')+field('kegiatan','Kegiatan',q.kegiatan,'area'))+
     field('kpi','KPI',q.kpi,'area')+field('bukti','Bukti yang diminta',q.bukti)+field('jadwal','Jadwal',q.jadwal)+
-    field('target','Target (angka)',q.target,'number')+field('satuan','Satuan target',q.satuan)+field('anggaran','Anggaran (Rp)',num(q.anggaran),'number')+
+    field('target','Target (angka)',q.target,'number')+field('satuan','Satuan target',q.satuan)+field('anggaran','Anggaran (Rp)',num(q.anggaran),'number')+(bolehRencana()?field('bobotProker','Bobot proker dalam skor divisi dan kabinet',q.bobotProker||1,'number','(1 = biasa, 2 = penting, 3 = utama)'):'')+
     field('catatan','Catatan yang perlu dicek',q.catatan,'area','(kosongkan jika sudah beres)'),
     async()=>{
       if(!val('nama')||!val('kpi'))stop('Nama proker dan KPI wajib diisi.');
       if(!(+val('target')>0))stop('Target harus lebih dari 0.');
       const o={};['nama','divisi','kpi','bukti','jadwal','satuan','catatan'].forEach(k=>o[k]=val(k));
       o.target=+val('target');o.anggaran=num(val('anggaran'));
+      if(bolehRencana()){const bb=+val('bobotProker');if(!(bb>0))stop('Bobot proker harus lebih dari 0.');o.bobotProker=bb}
+      if(p&&statusVerif(p)==='disetujui'&&(o.target!==num(p.target)||o.anggaran!==num(p.anggaran)))o.penilaian={...penil(p),status:'draf',setuju:null,catatan:''};
       if(r)o.rinci={hasil:val('hasil'),sasaran:val('sasaran'),pengelolaan:val('pengelolaan'),dampak:val('dampak')};
       else{o.deskripsi=val('deskripsi');o.kegiatan=val('kegiatan')}
       if(p)await db.doc('proker/'+p.id).update(o);
@@ -1207,8 +1279,10 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   const find=id=>data.find(p=>p.id===id);
   if(b.dataset.prog)formProgres(find(b.dataset.prog));
+  else if(b.dataset.verif)formVerif(find(b.dataset.verif));
   else if(b.dataset.petugas!==undefined)formPetugas();
-  else if(b.dataset.ambang!==undefined)openDialog('Ambang keberhasilan',`<p class="small">Proker otomatis dinyatakan berhasil bila realisasi mencapai persentase ini dari target. Penilaian manual pada form progres tetap diutamakan.</p>`+field('ambang','Ambang (1–100 %)',ambang(),'number'),async()=>{const a=+val('ambang');if(!(a>=1&&a<=100))stop('Isi angka 1 sampai 100.');await db.doc('lpj/info').set({...info,ambang:a})});
+  else if(b.dataset.bobot!==undefined)openDialog('Bobot penilaian',`<p class="small">Isi bobot tiap kriteria (angka bebas, akan dihitung proporsional).</p>`+KRIT.map(([k,n])=>field('bb_'+k,n,bobot()[k],'number')).join(''),async()=>{const o={};KRIT.forEach(([k])=>{const v=+val('bb_'+k);if(!(v>=0))stop('Bobot tidak boleh negatif.');o[k]=v});if(!Object.values(o).some(v=>v>0))stop('Minimal satu bobot harus lebih dari 0.');await db.doc('lpj/info').set({...info,bobot:o})});
+  else if(b.dataset.ambang!==undefined)openDialog('Ambang keberhasilan',`<p class="small">Proker dinyatakan berhasil bila skor terverifikasinya mencapai angka ini atau lebih.</p>`+field('ambang','Skor minimal berhasil (1 sampai 100)',ambang(),'number'),async()=>{const a=+val('ambang');if(!(a>=1&&a<=100))stop('Isi angka 1 sampai 100.');await db.doc('lpj/info').set({...info,ambangSkor:a})});
   else if(b.dataset.keg!==undefined)formKegiatan(extra.find(k=>k.id===b.dataset.keg));
   else if(b.dataset.plan!==undefined)formRencana(find(b.dataset.plan));
   else if(b.id==='salin'){

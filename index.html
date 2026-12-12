@@ -156,7 +156,10 @@ const rp=v=>'Rp'+Math.round(num(v)).toLocaleString('id-ID');
 const DIVS=['Pengurus Harian','Divisi Pendidikan','Divisi Media','Divisi Talent'];
 const KAT=['Dana / anggaran','Waktu / jadwal bentrok','SDM / partisipasi','Koordinasi internal','Perizinan / pihak luar','Sarana / peralatan','Lainnya'];
 const LABEL={tercapai:'Berhasil',belum:'Belum berhasil',kosong:'Belum dinilai'};
-const st=p=>p.nilai==='tercapai'||p.nilai==='belum'?p.nilai:'kosong';
+const ambang=()=>{const a=Number(info&&info.ambang);return a>0&&a<=100?a:80};
+const nilaiOto=(real,target)=>num(real)>0&&num(target)>0?(Math.min(num(real)/num(target),1)*100>=ambang()?'tercapai':'belum'):'kosong';
+const st=p=>p.nilai==='tercapai'||p.nilai==='belum'?p.nilai:nilaiOto(p.realisasi,p.target);
+const otomatis=p=>p.nilai!=='tercapai'&&p.nilai!=='belum';
 const capaian=p=>num(p.target)?Math.min(num(p.realisasi)/num(p.target),1):0;
 const pct=x=>Math.round(x*100)+'%';
 function hitung(l){
@@ -281,7 +284,7 @@ function monitoring(){
   <div class="stat"><b>${h.bad} / ${h.idle}</b><span>Belum berhasil / belum dinilai</span></div>
   <div class="stat"><b>${h.ang?pct(h.pakai/h.ang):'0%'}</b><span>Anggaran terpakai: ${rp(h.pakai)} dari ${rp(h.ang)}</span></div></div>
   <h2 id="sec-hasil">${semua?'Hasil setiap divisi':'Hasil divisi Anda'}</h2><div class="panel">${(semua?divs():divsAkses()).map(d=>{const x=hitung(data.filter(p=>p.divisi===d));return `<div class="div-row"><strong>${esc(d)}</strong><div class="bar"><i style="width:${x.sukses*100}%"></i></div><span>${pct(x.sukses)} (${x.ok}/${x.n})</span></div>`}).join('')}</div>
-  <h2 id="sec-progres">${peran==='sekretaris'?'Progres proker Pengurus Harian':'Progres proker'}${fDiv?': '+esc(fDiv):''}</h2><div class="filters"><select id="fStat" aria-label="Filter status"><option value="">Semua status</option>${Object.entries(LABEL).map(([k,v])=>`<option value="${k}" ${k===fStat?'selected':''}>${v}</option>`).join('')}</select></div>
+  <h2 id="sec-progres">${peran==='sekretaris'?'Progres proker Pengurus Harian':'Progres proker'}${fDiv?': '+esc(fDiv):''}</h2><div class="filters">${peran==='admin'?`<button data-ambang>Ambang berhasil: ${ambang()}%</button>`:''}<select id="fStat" aria-label="Filter status"><option value="">Semua status</option>${Object.entries(LABEL).map(([k,v])=>`<option value="${k}" ${k===fStat?'selected':''}>${v}</option>`).join('')}</select></div>
   <div class="list">${rows.map(p=>`<article class="item"><div class="top"><div><h3>${esc(p.nama)}</h3><p class="small">${esc(p.divisi)}</p></div>${tag(p)}</div>
   <div class="bar"><i style="width:${capaian(p)*100}%"></i></div><p class="small">Terlaksana ${num(p.realisasi)} dari ${num(p.target)} ${esc(p.satuan)} (${pct(capaian(p))})</p><p class="small">Tanggal pelaksanaan: ${tglList(p).join('; ')||'belum dicatat'}</p>
   <p class="pre"><strong>KPI:</strong> ${esc(p.kpi)}</p>${p.kendala?`<p class="pre"><strong>Kendala:</strong> ${esc(p.kendala)}</p>`:''}
@@ -398,7 +401,7 @@ document.addEventListener('click',async e=>{
   const r=berkas.find(v=>v.id===b.dataset.hapusBerkas),status=b.closest('.berkas').querySelector('.berkas-status');
   if(!r||!bolehBerkas(r.konteks))return;
   const p=data.find(v=>'proker:'+v.id===r.konteks);
-  if(p&&p.nilai==='tercapai'&&!p.buktiCatatan&&berkasDari(r.konteks).length===1){status.textContent='Ini satu-satunya bukti proker yang dinilai berhasil. Unggah penggantinya atau isi bukti teks dulu.';return}
+  if(p&&st(p)==='tercapai'&&!p.buktiCatatan&&berkasDari(r.konteks).length===1){status.textContent='Ini satu-satunya bukti proker yang dinilai berhasil. Unggah penggantinya atau isi bukti teks dulu.';return}
   if(!b.dataset.yakin){b.dataset.yakin='1';b.textContent='Klik lagi untuk menghapus permanen';return}
   b.disabled=true;
   try{await hapusBerkas(r);segarkanWidget()}catch{b.disabled=false;status.textContent='Gagal menghapus. Coba lagi.'}
@@ -1161,17 +1164,17 @@ function formProgres(p){
     field('realisasi',`Realisasi (target ${num(p.target)} ${esc(p.satuan)})`,num(p.realisasi),'number')+
     `<label>Tanggal pelaksanaan <small>(satu baris untuk tiap pelaksanaan)</small></label><div id="tglBox">${(p.tanggalList?.length?p.tanggalList:['']).map(barisTgl).join('')}</div><div class="actions"><button type="button" id="tambahTgl">Tambah tanggal</button></div>`+
     field('tempat','Tempat pelaksanaan',p.tempat)+field('sasaranPeserta','Sasaran (peserta / penerima manfaat)',p.sasaranPeserta??p.rinci?.sasaran,'area')+field('hasilCapaian','Hasil / capaian kegiatan',p.hasilCapaian,'area')+field('evaluasi','Evaluasi (kekurangan dan perbaikan)',p.evaluasi,'area')+
-    select('nilai','Penilaian KPI',p.nilai||'',[['','Belum dinilai'],['tercapai','KPI tercapai (berhasil)'],['belum','KPI belum tercapai']])+
+    select('nilai','Penilaian KPI',p.nilai||'',[['',`Otomatis dari realisasi (berhasil jika terlaksana ≥ ${ambang()}% target)`],['tercapai','Tetapkan manual: KPI tercapai (berhasil)'],['belum','Tetapkan manual: KPI belum tercapai']])+
     field('buktiCatatan','Bukti',p.buktiCatatan,'area','(keterangan atau tautan; wajib jika berhasil dan tidak ada berkas)')+widgetBerkas('proker:'+p.id,'Berkas bukti dan dokumentasi')+
     field('kendala','Kendala',p.kendala,'area','(wajib jika belum berhasil)')+
     select('kategori','Jenis kendala',p.kategori||'',[['','Pilih jenis'],...KAT.map(k=>[k,k])])+
     field('solusi','Solusi / tindak lanjut',p.solusi,'area')+
     field('terpakai','Anggaran terpakai (Rp)',num(p.terpakai),'number'),
     async()=>{
-      const n=val('nilai');
+      const n=val('nilai'),eff=n||nilaiOto(val('realisasi'),p.target);
       if(+val('realisasi')<0||+val('terpakai')<0)stop('Angka tidak boleh negatif.');
-      if(n==='tercapai'&&!val('buktiCatatan')&&!berkasDari('proker:'+p.id).length)stop('Unggah berkas bukti atau isi keterangan bukti sebelum menandai proker berhasil.');
-      if(n==='belum'&&!val('kendala'))stop('Isi kendala untuk proker yang belum berhasil.');
+      if(eff==='tercapai'&&!val('buktiCatatan')&&!berkasDari('proker:'+p.id).length)stop('Unggah berkas bukti atau isi keterangan bukti sebelum menandai proker berhasil.');
+      if(eff==='belum'&&!val('kendala'))stop('Isi kendala untuk proker yang belum berhasil.');
       if(val('kendala')&&!val('kategori'))stop('Pilih jenis kendala.');
       const tanggalList=[...document.querySelectorAll('#tglBox input')].map(i=>i.value).filter(Boolean).sort();
       await db.doc('proker/'+p.id).update({tanggalList,tempat:val('tempat'),sasaranPeserta:val('sasaranPeserta'),hasilCapaian:val('hasilCapaian'),evaluasi:val('evaluasi'),realisasi:num(val('realisasi')),nilai:n,buktiCatatan:val('buktiCatatan'),kendala:val('kendala'),kategori:val('kategori'),solusi:val('solusi'),terpakai:num(val('terpakai')),diperbarui:new Date().toISOString()});
@@ -1205,6 +1208,7 @@ document.addEventListener('click',async e=>{
   const find=id=>data.find(p=>p.id===id);
   if(b.dataset.prog)formProgres(find(b.dataset.prog));
   else if(b.dataset.petugas!==undefined)formPetugas();
+  else if(b.dataset.ambang!==undefined)openDialog('Ambang keberhasilan',`<p class="small">Proker otomatis dinyatakan berhasil bila realisasi mencapai persentase ini dari target. Penilaian manual pada form progres tetap diutamakan.</p>`+field('ambang','Ambang (1–100 %)',ambang(),'number'),async()=>{const a=+val('ambang');if(!(a>=1&&a<=100))stop('Isi angka 1 sampai 100.');await db.doc('lpj/info').set({...info,ambang:a})});
   else if(b.dataset.keg!==undefined)formKegiatan(extra.find(k=>k.id===b.dataset.keg));
   else if(b.dataset.plan!==undefined)formRencana(find(b.dataset.plan));
   else if(b.id==='salin'){
